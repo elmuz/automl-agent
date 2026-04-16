@@ -22,8 +22,8 @@ PROJECT = ProjectDescription(
 EXPERIMENT_TEMPLATE = ExperimentDefinition(
     framework="pytorch-lightning",
     entry_point="train.py",
-    allowed_files=["**/lightning_module.py", "**/model.py"],
-    forbidden_files=["**/datamodule.py", "**/data.py", "requirements.txt", "pyproject.toml"],
+    allowed_files=["**/lightning_module.py"],
+    forbidden_files=["**/datamodule.py", "requirements.txt", "pyproject.toml"],
 )
 
 # --- LLM Configuration ---
@@ -41,7 +41,9 @@ CONFIG = OrchestratorConfig(
     experiment_template=EXPERIMENT_TEMPLATE,
     max_iterations=5,
     stopping_metric_threshold=0.90,
-    # Separate git tree for the ML task project
+    # Task folder: user-provided material (templates are the scaffold)
+    task_folder_path="templates",
+    # Task repo: SEPARATE git tree for the ML project
     task_repo_path="task",
     base_branch="main",
     history_path="experiments/history.json",

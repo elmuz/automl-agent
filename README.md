@@ -9,11 +9,11 @@ Orchestrator (this repo, this .git)
     │
     ├──► LLM (free text strategy)
     │
-    └──► DataScientistAgent (qwen-code CLI)
+    └──► DataScientistAgent (qwen-code wrapper)
              │
              │ operates in:
              ▼
-         Adventure Repo (SEPARATE git tree)
+         Task Repo (SEPARATE git tree)
          ├── lightning_module.py  ← agent can modify
          ├── datamodule.py        ← hidden via .qwenignore
          ├── requirements.txt     ← hidden via .qwenignore
@@ -63,7 +63,7 @@ Edit `config/default.py`:
 
 - [ ] Replace `MockLLMProvider` with real LLM
 - [ ] Replace `MockDataScientistAgent` with real `qwen` CLI subprocess (positional prompt, not -p)
-- [ ] Replace `MockAdventureRepo` with real `git` commands
+- [ ] Replace `MockTaskRepo` with real `git` commands
 - [ ] Replace `ExperimentRunner` mock with `subprocess` training + `MetricsReader`
 - [ ] Wire real qwen-code: `qwen --system-prompt "..." "instructions"`
 - [ ] Wire real git: branch, commit, tag, prune

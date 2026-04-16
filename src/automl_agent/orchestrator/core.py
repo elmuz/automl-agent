@@ -1,17 +1,19 @@
 """Orchestrator — drives the autonomous ML experimentation loop.
 
 Loop:
-1. Build prompt (project description + experiment history → free text)
-2. Ask LLM for strategy (free text response)
-3. Create branch in task repo
-4. Write .qwenignore (perimeter enforcement)
-5. Send instructions to data-scientist-agent (qwen-code)
-6. Run sanity check
-7. Commit + tag
-8. Run experiment (collect metrics from JSON)
-9. Record in history.json
-10. Return to main branch
-11. Check stopping → repeat or prune tags
+1. Load task folder (PROBLEM.md, datamodule.py, lightning_module.py, train.py)
+2. Copy into task_repo (separate git tree)
+3. Build prompt: problem description + user hints + history → free text
+4. Ask LLM for strategy (free text response)
+5. Create branch in task repo
+6. Write .qwenignore (perimeter enforcement)
+7. Send instructions to data-scientist-agent (qwen-code)
+8. Run sanity check
+9. Commit + tag
+10. Run experiment (collect metrics from JSON)
+11. Record in history.json
+12. Return to main branch
+13. Check stopping → repeat or prune tags
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from src.automl_agent.prompts.templates import (
     build_code_prompt,
     build_prompt,
 )
+from src.automl_agent.task_folder import TaskFolder
 from src.automl_agent.tracker.tracker import ExperimentTracker
 
 logger = logging.getLogger(__name__)
@@ -52,7 +55,9 @@ class OrchestratorConfig:
         history_recent_n: int = 5,
         tag_keep_best_n: int = 5,
         tag_keep_last_m: int = 5,
-        # Adventure repo: SEPARATE git tree for the ML project
+        # Task folder: user-provided material
+        task_folder_path: str = "templates",
+        # Task repo: SEPARATE git tree for the ML project
         task_repo_path: str = "task",
         base_branch: str = "main",
         # History lives in orchestrator's own working directory
@@ -66,6 +71,7 @@ class OrchestratorConfig:
         self.history_recent_n = history_recent_n
         self.tag_keep_best_n = tag_keep_best_n
         self.tag_keep_last_m = tag_keep_last_m
+        self.task_folder_path = task_folder_path
         self.task_repo_path = task_repo_path
         self.base_branch = base_branch
         self.history_path = history_path
@@ -117,11 +123,13 @@ class Orchestrator:
         runner: ExperimentRunner | None = None,
         tracker: ExperimentTracker | None = None,
         task_repo: TaskRepo | None = None,
+        task_folder: TaskFolder | None = None,
     ) -> None:
         self.config = config
         self.llm = llm_provider or MockLLMProvider()
         self.agent = agent or MockDataScientistAgent()
-        self.task = task_repo or MockTaskRepo(
+        # Use real TaskRepo by default — handles git init + branch + commit + tag
+        self.task = task_repo or TaskRepo(
             repo_path=config.task_repo_path,
             base_branch=config.base_branch,
         )
@@ -132,6 +140,28 @@ class Orchestrator:
         # Tracker with history in orchestrator's working dir, not task repo
         self.tracker = tracker or ExperimentTracker(config.history_path)
         self.history = self.tracker.history
+
+        # Task folder — user-provided material
+        self.task_folder = task_folder or TaskFolder(config.task_folder_path)
+        self._problem_text: str | None = None
+        self._user_hints: str | None = None
+
+    def _load_task_folder(self) -> None:
+        """Load problem description and user hints from the task folder."""
+        missing = self.task_folder.validate()
+        if missing:
+            logger.warning(f"[Orchestrator] Missing files in task folder: {missing}")
+
+        try:
+            self._problem_text = self.task_folder.read_problem()
+            logger.info(f"[Orchestrator] Loaded PROBLEM.md ({len(self._problem_text)} chars)")
+        except FileNotFoundError as e:
+            logger.error(f"[Orchestrator] {e}")
+            self._problem_text = "No problem description provided."
+
+        self._user_hints = self.task_folder.read_user_hints()
+        if self._user_hints:
+            logger.info(f"[Orchestrator] Loaded user hints ({len(self._user_hints)} chars)")
 
     def _should_stop(self) -> bool:
         if len(self.history.experiments) >= self.config.max_iterations:
@@ -153,11 +183,14 @@ class Orchestrator:
 
     async def _run_iteration(self) -> ExperimentResult:
         n = len(self.history.experiments) + 1
-        project = self.config.project
         logger.info(f"=== Iteration {n} ===")
 
-        # 1. Build prompt: project + history (always re-iterated)
-        prompt = build_prompt(project, self.history)
+        # 1. Build prompt: PROBLEM.md + user hints + history (always re-iterated)
+        prompt = build_prompt(
+            problem_text=self._problem_text or "No problem description.",
+            history=self.history,
+            user_hints=self._user_hints,
+        )
 
         # 2. Ask LLM — free text response
         logger.info("Asking LLM for strategy...")
@@ -165,11 +198,10 @@ class Orchestrator:
         logger.info(f"LLM: {llm_response[:300]}...")
 
         # 3. Create experiment definition
-        #    The LLM response is free text — we record it as strategy context
         experiment = ExperimentDefinition(
             description=f"LLM iteration {n}",
             strategy_notes=llm_response,
-            hyperparameters={},  # LLM doesn't output structured hparams
+            hyperparameters={},
             working_dir=str(self.task.repo_path),
             entry_point=self.config.experiment_template.entry_point,
             framework=self.config.experiment_template.framework,
@@ -185,7 +217,7 @@ class Orchestrator:
         self.task.write_qwenignore(experiment.forbidden_files)
 
         # 6. Send instructions to data-scientist-agent (qwen-code)
-        code_prompt = build_code_prompt(project, experiment)
+        code_prompt = build_code_prompt(self._problem_text or "", experiment)
         logger.info("Sending instructions to data-scientist-agent...")
         try:
             agent_result = await self.agent.apply_instructions(experiment, self.task.repo_path)
@@ -266,11 +298,16 @@ class Orchestrator:
         project = self.config.project
         logger.info(f"Starting orchestrator: {project.name}")
         logger.info(f"Project: {project.summary()}")
-        logger.info(f"Adventure repo: {self.task.repo_path}")
+        logger.info(f"Task folder: {self.task_folder.path}")
+        logger.info(f"Task repo: {self.task.repo_path}")
         logger.info(f"Max iterations: {self.config.max_iterations}")
 
-        # Ensure task repo exists
+        # Load task folder material
+        self._load_task_folder()
+
+        # Ensure task repo exists and copy task folder into it
         self.task.init_if_needed()
+        self.task_folder.copy_to(self.task.repo_path)
 
         while not self._should_stop():
             result = await self._run_iteration()

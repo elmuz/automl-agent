@@ -1,0 +1,1 @@
+Treat this as a binary classification problem. Start by increasing model capacity — the current 4-unit hidden layer is far too small for a non-linear decision boundary. Try a deeper network with dropout. The dataset is balanced (50/50) so no class weighting needed. Target accuracy ceiling is ~90%.

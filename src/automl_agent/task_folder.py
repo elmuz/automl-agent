@@ -65,8 +65,16 @@ class TaskFolder:
         """Copy the entire task folder to a destination (the task_repo).
 
         The destination should already be initialized as a git repo.
+        If source and dest are the same, skip (user already placed files there).
         """
         dest_path = Path(dest)
+        src_resolved = self.path.resolve()
+        dest_resolved = dest_path.resolve()
+
+        if src_resolved == dest_resolved:
+            logger.info(f"[TaskFolder] Source and dest are the same ({dest_path}), skipping copy")
+            return
+
         dest_path.mkdir(parents=True, exist_ok=True)
 
         for filename in self.REQUIRED_FILES:

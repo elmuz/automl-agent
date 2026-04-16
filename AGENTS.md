@@ -64,7 +64,7 @@ Each experiment is: `{strategy (text), hparams (free-form dict), commit_hash, me
 
 ### Two Git Trees
 - **This repo** (`.git`): orchestrator code, agent interface, prompt templates
-- **Adventure repo** (separate `.git`): ML project code, training scripts, experiment branches/tags
+- **Task repo** (separate `.git`): ML project code, training scripts, experiment branches/tags
 - Orchestrator manages the task repo: init, branch per experiment, tag, prune
 
 ### Prompt Structure
@@ -170,8 +170,8 @@ The prompt ALWAYS includes:
 - Summary: `primary_metric()`, `short_summary()`
 
 #### 2. Git Management (`src/automl_agent/git_manager.py`)
-- **Two Git Trees**: Orchestrator's `.git` ≠ Adventure repo's `.git`
-- `AdventureRepo` / `MockAdventureRepo`:
+- **Two Git Trees**: Orchestrator's `.git` ≠ Task repo's `.git`
+- `TaskRepo` / `MockTaskRepo`:
   - `init_if_needed()` — creates task repo, adds empty commit
   - `create_branch(name)` — creates experiment branch
   - `commit(message)` → `str` — returns commit hash
@@ -179,7 +179,7 @@ The prompt ALWAYS includes:
   - `write_qwenignore(patterns)` — writes `.qwenignore` to enforce perimeter
   - `get_tags()` — list all tags
   - `prune_tags(prefix, keep_ids)` — keeps best N + last M examples
-- Real `AdventureRepo` uses `subprocess.run(git ...)`, mock logs to console
+- Real `TaskRepo` uses `subprocess.run(git ...)`, mock logs to console
 
 #### 3. LLM Provider (`src/automl_agent/llm_provider.py`)
 - `LLMProvider` (ABC) — `chat(system, user) → str`
